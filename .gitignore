@@ -1,4 +1,7 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-
+.env
+*.env
+data/cache/
+modules/*/output/cache/

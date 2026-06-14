@@ -6,12 +6,21 @@ from pathlib import Path
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
-TW_MARGIN_MAIN = ROOT_DIR / "modules" / "tw_margin_growth_chart" / "main.py"
+MODULES = [
+    ROOT_DIR / "modules" / "tw_margin_growth_chart" / "main.py",
+    ROOT_DIR / "modules" / "oil_rate_inflation_pressure" / "main.py",
+]
 
 
 def main() -> int:
-    command = [sys.executable, str(TW_MARGIN_MAIN)]
-    return subprocess.call(command, cwd=ROOT_DIR)
+    exit_code = 0
+    for module_main in MODULES:
+        print(f"Running {module_main.relative_to(ROOT_DIR)}")
+        result = subprocess.call([sys.executable, str(module_main)], cwd=ROOT_DIR)
+        if result != 0:
+            print(f"WARNING: {module_main.relative_to(ROOT_DIR)} exited with code {result}.")
+            exit_code = result
+    return exit_code
 
 
 if __name__ == "__main__":
