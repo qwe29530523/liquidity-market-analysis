@@ -1,0 +1,15 @@
+project:
+  name: liquidity-market-analysis
+  description: Liquidity and market analysis model monorepo.
+
+defaults:
+  start: "2012-01-01"
+  ymin: -100
+  ymax: 350
+  smooth_days: 1
+
+modules:
+  tw_margin_growth_chart:
+    output_dir: modules/tw_margin_growth_chart/output
+    csv_file: tw_margin_growth_data.csv
+    chart_file: tw_margin_growth_chart.png
