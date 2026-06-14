@@ -17,13 +17,21 @@ margin_roc_52w = (weekly_margin_balance / weekly_margin_balance.shift(52) - 1) *
 margin_roc = margin_roc_52w
 ```
 
-## 圖表
+## 正式主圖定義
 
-- 灰線：Margin ROC / 融資變化率，預設 52 週變化率
-- 藍線：Index QoQ / 指數季增率，13 週變化率
-- 橘線：Index YoY / 指數年增率，52 週變化率
+- 灰線 = 融資變化率，預設 52 週變化率
+- 藍線 = 指數季增率，13 週變化率
+- 橘線 = 指數年增率，52 週變化率
 
-第一版不包含 signal、z-score、percentile rank、autocorrelation 或 normalize，只輸出原始週頻變化率線圖。
+第一版不包含：
+
+- signal
+- z-score
+- percentile
+- autocorrelation
+- market regime
+
+目前第一版只輸出原始週頻變化率線圖。
 
 ## CLI
 
