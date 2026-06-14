@@ -21,8 +21,13 @@ except ImportError:  # pragma: no cover - exercised only when dependency is miss
 from calculate import EXPECTED_OUTPUT_COLUMNS, build_weekly_dataframe
 from fetch_bls import fetch_bls_config_series
 from fetch_eia import fetch_eia_config_series
+from fetch_futures_curve import (
+    EIA_FUTURES_SOURCE_NAME,
+    EIA_FUTURES_SOURCE_NOTE,
+    fetch_eia_wti_futures_curve,
+)
 from fetch_fred import fetch_fred_series
-from plot import plot_oil_rate_inflation_pressure
+from plot import plot_oil_rate_inflation_pressure, plot_wti_futures_curve
 
 
 MODULE_DIR = Path(__file__).resolve().parent
@@ -31,7 +36,14 @@ CONFIG_PATH = ROOT_DIR / "configs" / "oil_rate_inflation_sources.yaml"
 OUTPUT_DIR = MODULE_DIR / "output"
 WEEKLY_CSV_PATH = OUTPUT_DIR / "oil_rate_inflation_weekly_data.csv"
 CHART_PATH = OUTPUT_DIR / "oil_rate_inflation_pressure_chart.png"
+FUTURES_CURVE_CHART_PATH = OUTPUT_DIR / "wti_futures_curve_chart.png"
 SOURCE_STATUS_PATH = OUTPUT_DIR / "source_status.csv"
+FUTURES_CONTRACT_COLUMNS = [
+    "wti_contract_1",
+    "wti_contract_2",
+    "wti_contract_3",
+    "wti_contract_4",
+]
 
 
 DEFAULT_CONFIG: dict[str, Any] = {
@@ -188,6 +200,9 @@ def fetch_all_series(
     series_data.update(eia_frames)
     status_rows.extend(eia_status)
     _apply_eia_oil_price_fallbacks(series_data, config.get("eia", {}), fred_api_key, start, status_rows)
+    futures_frames, futures_status = fetch_eia_wti_futures_curve(eia_api_key, start)
+    series_data.update(futures_frames)
+    status_rows.extend(futures_status)
 
     bls_frames, bls_status = fetch_bls_config_series(config.get("bls", {}), bls_api_key, start)
     series_data.update(bls_frames)
@@ -214,6 +229,63 @@ def _write_source_status(status_rows: list[dict[str, str]], output_path: Path) -
         data = pd.DataFrame(columns=["source", "series_key", "series_id", "status", "message"])
     data.to_csv(output_path, index=False, encoding="utf-8-sig")
     return output_path
+
+
+def _latest_futures_curve_info(weekly: pd.DataFrame) -> dict[str, Any]:
+    if weekly.empty:
+        return {
+            "latest_available_date": "",
+            "current_week_available": False,
+            "current_week_curve_state": "",
+        }
+
+    complete_curve = weekly.dropna(subset=FUTURES_CONTRACT_COLUMNS)
+    latest_available_date = (
+        complete_curve["date"].max().strftime("%Y-%m-%d") if not complete_curve.empty else ""
+    )
+    latest = weekly.iloc[-1]
+    current_week_available = all(pd.notna(latest.get(column)) for column in FUTURES_CONTRACT_COLUMNS)
+    return {
+        "latest_available_date": latest_available_date,
+        "current_week_available": bool(current_week_available),
+        "current_week_curve_state": latest.get("wti_curve_state", ""),
+    }
+
+
+def _futures_curve_source_status(weekly: pd.DataFrame) -> dict[str, str]:
+    curve_info = _latest_futures_curve_info(weekly)
+    latest_available_date = curve_info["latest_available_date"]
+    status = "HISTORICAL_ONLY" if latest_available_date else "missing"
+    message = (
+        EIA_FUTURES_SOURCE_NOTE
+        if latest_available_date
+        else "No historical futures curve data returned; EIA futures are prototype only"
+    )
+    return {
+        "source": "EIA_FUTURES",
+        "source_name": EIA_FUTURES_SOURCE_NAME,
+        "series_key": "wti_curve_contracts_1_4",
+        "series_id": "RCLC1,RCLC2,RCLC3,RCLC4",
+        "status": status,
+        "normalized_status": status,
+        "latest_available_date": latest_available_date,
+        "current_week_available": str(curve_info["current_week_available"]).lower(),
+        "message": message,
+        "note": EIA_FUTURES_SOURCE_NOTE,
+    }
+
+
+def _apply_futures_current_week_status(
+    source_status: list[dict[str, str]],
+    curve_info: dict[str, Any],
+) -> None:
+    current_week_available = str(curve_info["current_week_available"]).lower()
+    for row in source_status:
+        if row.get("source_name") != EIA_FUTURES_SOURCE_NAME:
+            continue
+        row["current_week_available"] = current_week_available
+        row.setdefault("normalized_status", row.get("status", ""))
+        row.setdefault("note", EIA_FUTURES_SOURCE_NOTE)
 
 
 def _latest_complete_or_last(data: pd.DataFrame) -> pd.Series:
@@ -251,6 +323,9 @@ def run_pipeline(
         source_status = []
 
     weekly = build_weekly_dataframe(series_data, start=args.start)
+    futures_curve_info = _latest_futures_curve_info(weekly)
+    _apply_futures_current_week_status(source_status, futures_curve_info)
+    source_status.append(_futures_curve_source_status(weekly))
     weekly_csv = _write_weekly_csv(weekly, output / WEEKLY_CSV_PATH.name)
     chart = plot_oil_rate_inflation_pressure(
         weekly,
@@ -260,12 +335,16 @@ def run_pipeline(
         macro_ymin=args.macro_ymin,
         macro_ymax=args.macro_ymax,
     )
+    futures_curve_chart = plot_wti_futures_curve(
+        weekly,
+        output_path=output / FUTURES_CURVE_CHART_PATH.name,
+    )
     status_csv = _write_source_status(source_status, output / SOURCE_STATUS_PATH.name)
     output_files = sorted(path.name for path in output.iterdir() if path.is_file())
     missing_sources = [
         row
         for row in source_status
-        if row.get("status") in {"missing", "skipped", "fallback"}
+        if row.get("status") in {"missing", "skipped", "fallback", "HISTORICAL_ONLY", "STALE_HISTORICAL"}
     ]
     latest = _latest_complete_or_last(weekly)
 
@@ -276,8 +355,11 @@ def run_pipeline(
         "latest": latest,
         "weekly_csv": weekly_csv,
         "chart": chart,
+        "futures_curve_chart": futures_curve_chart,
         "source_status_csv": status_csv,
         "chart_exists": chart.exists(),
+        "futures_curve_chart_exists": futures_curve_chart.exists(),
+        "futures_curve_info": futures_curve_info,
         "output_files": output_files,
         "missing_sources": missing_sources,
     }
@@ -315,7 +397,29 @@ def print_summary(summary: dict[str, Any]) -> None:
         f"{_format_float(latest.get('nominal_10y'))} / {_format_float(latest.get('real_10y'))}"
     )
     print(f"Latest oil_rate_mix: {latest.get('oil_rate_mix', '')}")
+    print(
+        "Latest WTI futures contracts 1/2/3/4: "
+        f"{_format_float(latest.get('wti_contract_1'))} / "
+        f"{_format_float(latest.get('wti_contract_2'))} / "
+        f"{_format_float(latest.get('wti_contract_3'))} / "
+        f"{_format_float(latest.get('wti_contract_4'))}"
+    )
+    print(
+        "Latest WTI curve spreads M1-M2 / M2-M3 / M1-M4: "
+        f"{_format_float(latest.get('wti_m1_m2'))} / "
+        f"{_format_float(latest.get('wti_m2_m3'))} / "
+        f"{_format_float(latest.get('wti_m1_m4'))}"
+    )
+    print(f"Latest wti_curve_state: {latest.get('wti_curve_state', '')}")
+    futures_curve_info = summary["futures_curve_info"]
+    print(f"Latest available futures curve date: {futures_curve_info['latest_available_date']}")
+    print(f"Latest current week curve state: {futures_curve_info['current_week_curve_state']}")
+    print("Futures curve source: EIA NYMEX historical/prototype only")
+    print(
+        "Current production-grade futures curve requires CME/ICE/broker/vendor data."
+    )
     print(f"Chart generated: {summary['chart_exists']}")
+    print(f"WTI futures curve chart generated: {summary['futures_curve_chart_exists']}")
     print("Output files:")
     for file_name in summary["output_files"]:
         print(f"- {file_name}")

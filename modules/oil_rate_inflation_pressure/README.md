@@ -32,7 +32,30 @@ API key 不存在時，程式會 warning，對可 fallback 的資料使用 publi
 
 - `output/oil_rate_inflation_weekly_data.csv`
 - `output/oil_rate_inflation_pressure_chart.png`
+- `output/wti_futures_curve_chart.png`
 - `output/source_status.csv`
+
+## Futures Curve Prototype
+
+期貨曲線比新聞更重要，因為它直接反映不同交割月份的供需與庫存定價。M1-M2 是短期緊缺或寬鬆的前瞻觀察。
+
+- backwardation = 近月比遠月貴，現貨端偏緊。
+- contango = 遠月比近月貴，現貨端偏寬或 carry trade 較有利。
+
+本模型 v2 prototype 先使用 EIA historical NYMEX WTI futures prices：
+
+- WTI Contract 1: `RCLC1`
+- WTI Contract 2: `RCLC2`
+- WTI Contract 3: `RCLC3`
+- WTI Contract 4: `RCLC4`
+
+請注意：EIA futures prices after 2024-04-05 may not be available。因此 EIA futures data 僅作 historical / prototype source，不代表 current production-grade futures curve。
+
+Current production-grade data source TODO：
+
+- CME DataMine for WTI
+- ICE Data Services for Brent
+- broker API / vendor API
 
 ## CLI
 
@@ -44,7 +67,7 @@ python modules/oil_rate_inflation_pressure/main.py --start 2010-01-01 --freq wee
 
 第一版尚未完整包含：
 
-- futures curve
+- production-grade futures curve
 - M1-M2 timespread
 - crack spread
 - freight / VLCC

@@ -30,6 +30,23 @@ eia:
       series_id: PET.WCSSTUS1.W
       description: Strategic Petroleum Reserve inventory, weekly. TODO verify EIA v2 compatibility.
 
+eia_futures_curve:
+  note: EIA NYMEX futures prices are historical/prototype only; futures prices after 2024-04-05 may not be available.
+  route: petroleum/pri/fut
+  series:
+    wti_contract_1:
+      series_id: RCLC1
+      description: Cushing, OK WTI crude oil future contract 1.
+    wti_contract_2:
+      series_id: RCLC2
+      description: Cushing, OK WTI crude oil future contract 2.
+    wti_contract_3:
+      series_id: RCLC3
+      description: Cushing, OK WTI crude oil future contract 3.
+    wti_contract_4:
+      series_id: RCLC4
+      description: Cushing, OK WTI crude oil future contract 4.
+
 bls:
   series:
     headline_cpi:

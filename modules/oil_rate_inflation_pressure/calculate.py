@@ -15,6 +15,14 @@ EXPECTED_OUTPUT_COLUMNS = [
     "wti_52w_roc",
     "brent_13w_roc",
     "brent_52w_roc",
+    "wti_contract_1",
+    "wti_contract_2",
+    "wti_contract_3",
+    "wti_contract_4",
+    "wti_m1_m2",
+    "wti_m2_m3",
+    "wti_m1_m4",
+    "wti_curve_state",
     "cpi_yoy",
     "core_cpi_yoy",
     "energy_cpi_yoy",
@@ -65,6 +73,10 @@ WEEKLY_LAST_SERIES = [
     "crude_exports",
     "spr_inventory",
     "usd_proxy",
+    "wti_contract_1",
+    "wti_contract_2",
+    "wti_contract_3",
+    "wti_contract_4",
 ]
 
 
@@ -174,6 +186,22 @@ def classify_oil_rate_mix(row: pd.Series) -> str:
     return "MIXED"
 
 
+def classify_wti_curve_state(row: pd.Series) -> str:
+    m1_m2 = row.get("wti_m1_m2", np.nan)
+    m2_m3 = row.get("wti_m2_m3", np.nan)
+    if pd.isna(m1_m2) or pd.isna(m2_m3):
+        return "MISSING"
+    if m1_m2 > 0 and m2_m3 > 0:
+        return "BACKWARDATION"
+    if m1_m2 < 0 and m2_m3 < 0:
+        return "CONTANGO"
+    if m1_m2 > 0 and m2_m3 <= 0:
+        return "FRONT_TIGHT_BACK_LOOSE"
+    if m1_m2 <= 0 and m2_m3 > 0:
+        return "FRONT_LOOSE_BACK_TIGHT"
+    return "MIXED"
+
+
 def build_weekly_dataframe(series_data: dict[str, pd.DataFrame], start: str) -> pd.DataFrame:
     weekly_index = _weekly_index(series_data, start)
     weekly = pd.DataFrame(index=weekly_index)
@@ -197,6 +225,10 @@ def build_weekly_dataframe(series_data: dict[str, pd.DataFrame], start: str) -> 
     weekly["wti_52w_roc"] = (weekly["wti_price"] / weekly["wti_price"].shift(52) - 1) * 100
     weekly["brent_13w_roc"] = (weekly["brent_price"] / weekly["brent_price"].shift(13) - 1) * 100
     weekly["brent_52w_roc"] = (weekly["brent_price"] / weekly["brent_price"].shift(52) - 1) * 100
+    weekly["wti_m1_m2"] = weekly["wti_contract_1"] - weekly["wti_contract_2"]
+    weekly["wti_m2_m3"] = weekly["wti_contract_2"] - weekly["wti_contract_3"]
+    weekly["wti_m1_m4"] = weekly["wti_contract_1"] - weekly["wti_contract_4"]
+    weekly["wti_curve_state"] = weekly.apply(classify_wti_curve_state, axis=1)
 
     weekly["breakeven_5y_13w_chg_bp"] = (
         weekly["breakeven_5y"] - weekly["breakeven_5y"].shift(13)

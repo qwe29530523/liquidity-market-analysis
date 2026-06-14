@@ -40,6 +40,15 @@
 - BLS 負責 CPI 與通膨細項。
 - FRED 負責利率、實質利率、breakeven、美元。
 
+第二模型 v2 futures curve prototype：
+
+- 期貨曲線比新聞更重要。
+- M1-M2 是短期緊缺 / 寬鬆的前瞻觀察。
+- backwardation = 現貨緊。
+- contango = 現貨寬 / carry trade 有利。
+- EIA futures data 僅作 historical prototype；EIA futures prices after 2024-04-05 may not be available。
+- current production-grade data source TODO: CME DataMine for WTI、ICE Data Services for Brent、broker API / vendor API。
+
 第二模型第一版尚未完整包含，列為 v2 TODO：
 
 - futures curve

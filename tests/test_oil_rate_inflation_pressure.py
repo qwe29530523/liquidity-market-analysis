@@ -12,7 +12,15 @@ MODULE_DIR = ROOT_DIR / "modules" / "oil_rate_inflation_pressure"
 
 
 def import_oil_module(module_name: str):
-    for cached_name in ("calculate", "fetch_bls", "fetch_eia", "fetch_fred", "main", "plot"):
+    for cached_name in (
+        "calculate",
+        "fetch_bls",
+        "fetch_eia",
+        "fetch_fred",
+        "fetch_futures_curve",
+        "main",
+        "plot",
+    ):
         sys.modules.pop(cached_name, None)
     sys.path.insert(0, str(MODULE_DIR))
     try:
@@ -129,6 +137,43 @@ def test_weekly_metrics_include_oil_rates_breakeven_changes_and_mix():
     assert latest["oil_rate_mix"] == "COST_AND_RATE_PRESSURE"
 
 
+def test_wti_futures_curve_spreads_and_state_are_calculated():
+    build_weekly_dataframe = import_oil_module("calculate").build_weekly_dataframe
+
+    weekly_dates = pd.date_range("2024-01-05", periods=5, freq="W-FRI")
+    series_data = {
+        "wti_contract_1": pd.DataFrame({"date": weekly_dates, "value": [80, 81, 82, 83, 84]}),
+        "wti_contract_2": pd.DataFrame({"date": weekly_dates, "value": [79, 80, 81, 82, 83]}),
+        "wti_contract_3": pd.DataFrame({"date": weekly_dates, "value": [78, 79, 80, 81, 82]}),
+        "wti_contract_4": pd.DataFrame({"date": weekly_dates, "value": [77, 78, 79, 80, 81]}),
+    }
+
+    result = build_weekly_dataframe(series_data, start="2024-01-01")
+    latest = result.iloc[-1]
+
+    assert latest["wti_m1_m2"] == pytest.approx(1.0)
+    assert latest["wti_m2_m3"] == pytest.approx(1.0)
+    assert latest["wti_m1_m4"] == pytest.approx(3.0)
+    assert latest["wti_curve_state"] == "BACKWARDATION"
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ({"wti_m1_m2": 1, "wti_m2_m3": 1}, "BACKWARDATION"),
+        ({"wti_m1_m2": -1, "wti_m2_m3": -1}, "CONTANGO"),
+        ({"wti_m1_m2": 1, "wti_m2_m3": 0}, "FRONT_TIGHT_BACK_LOOSE"),
+        ({"wti_m1_m2": 0, "wti_m2_m3": 1}, "FRONT_LOOSE_BACK_TIGHT"),
+        ({"wti_m1_m2": 0, "wti_m2_m3": 0}, "MIXED"),
+        ({"wti_m1_m2": 1}, "MISSING"),
+    ],
+)
+def test_wti_curve_state_classification(values, expected):
+    classify_wti_curve_state = import_oil_module("calculate").classify_wti_curve_state
+
+    assert classify_wti_curve_state(pd.Series(values)) == expected
+
+
 @pytest.mark.parametrize(
     ("values", "expected"),
     [
@@ -213,6 +258,50 @@ def test_main_pipeline_runs_with_mocked_data_without_network(tmp_path):
     assert summary["weekly_row_count"] > 0
     assert (tmp_path / "oil_rate_inflation_weekly_data.csv").exists()
     assert (tmp_path / "oil_rate_inflation_pressure_chart.png").exists()
+    assert (tmp_path / "wti_futures_curve_chart.png").exists()
+
+
+def test_futures_curve_source_status_marks_eia_historical_only_when_current_week_missing():
+    main_module = import_oil_module("main")
+
+    weekly = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2024-03-22", "2024-03-29", "2024-04-05", "2026-06-12"]),
+            "wti_contract_1": [81.0, 83.0, 86.91, pd.NA],
+            "wti_contract_2": [80.5, 82.1, 86.10, pd.NA],
+            "wti_contract_3": [79.8, 81.2, 85.20, pd.NA],
+            "wti_contract_4": [78.9, 80.0, 84.24, pd.NA],
+            "wti_curve_state": ["BACKWARDATION", "BACKWARDATION", "BACKWARDATION", "MISSING"],
+        }
+    )
+
+    status = main_module._futures_curve_source_status(weekly)
+
+    assert status["source_name"] == "eia_nymex_futures_curve"
+    assert status["status"] == "HISTORICAL_ONLY"
+    assert status["latest_available_date"] == "2024-04-05"
+    assert status["current_week_available"] == "false"
+    assert "historical/prototype only" in status["note"]
+
+
+def test_wti_futures_curve_chart_writes_output(tmp_path):
+    plot_wti_futures_curve = import_oil_module("plot").plot_wti_futures_curve
+
+    weekly = pd.DataFrame(
+        {
+            "date": pd.date_range("2024-01-05", periods=5, freq="W-FRI"),
+            "wti_m1_m2": [1, 2, 3, 2, 1],
+            "wti_m2_m3": [0.5, 1, 1.5, 1, 0.5],
+            "wti_m1_m4": [2, 3, 4, 3, 2],
+        }
+    )
+    output_path = tmp_path / "wti_futures_curve_chart.png"
+
+    result = plot_wti_futures_curve(weekly, output_path)
+
+    assert result == output_path
+    assert output_path.exists()
+    assert output_path.stat().st_size > 0
 
 
 def test_env_file_is_ignored_by_git():
